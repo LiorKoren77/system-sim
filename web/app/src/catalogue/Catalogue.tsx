@@ -45,6 +45,11 @@ export function Catalogue(props: {
           </ul>
         </section>
       ))}
+      {/* A plain link, not a button: it leaves the app for the static page beside it. The href is relative
+          because the site is built with base "./". */}
+      <a className="model-link" href="model/">
+        How the model works
+      </a>
     </nav>
   );
 }

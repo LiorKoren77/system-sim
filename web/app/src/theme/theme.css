@@ -128,6 +128,18 @@ body {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.catalogue a.model-link {
+  display: block;
+  margin: 16px 16px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.catalogue a.model-link:hover {
+  color: var(--accent);
+}
+
 .badge {
   grid-column: 1 / -1;
   justify-self: start;

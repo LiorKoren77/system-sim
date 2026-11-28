@@ -1,0 +1,1073 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The simsys Node Model</title>
+    <meta
+      name="description"
+      content="How simsys models every box in the diagram: workers with one shared queue, and the arithmetic of load, utilisation and latency."
+    />
+    <style>
+      /* Layout: one sheet, two columns (the node on the left, the arithmetic on the right), stacking on a phone. */
+      :root {
+        --bg: #f6f7f9;
+        --panel: #ffffff;
+        --ink: #1c1f24;
+        --muted: #5d646e;
+        --line: #d9dde3;
+        --accent: #3f6fe0;
+        --accent-soft: #e5ecfc;
+        --green: #1f9d5a;
+        --green-bg: #dcf3e6;
+        --yellow: #b77d00;
+        --yellow-bg: #fbefd0;
+        --red: #d8443a;
+        --red-bg: #fbe0dd;
+        --compute: #6b8cff;
+        --f-display: "Segoe UI", system-ui, sans-serif;
+        --f-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --f-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #18191b;
+          --panel: #222427;
+          --ink: #e6e7e9;
+          --muted: #9aa0a6;
+          --line: #3a3e44;
+          --accent: #7aa2ff;
+          --accent-soft: #263150;
+          --green: #4cc27e;
+          --green-bg: #173523;
+          --yellow: #f0b429;
+          --yellow-bg: #3d3112;
+          --red: #ff6b5e;
+          --red-bg: #4a1c18;
+          --compute: #7aa2ff;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #18191b;
+        --panel: #222427;
+        --ink: #e6e7e9;
+        --muted: #9aa0a6;
+        --line: #3a3e44;
+        --accent: #7aa2ff;
+        --accent-soft: #263150;
+        --green: #4cc27e;
+        --green-bg: #173523;
+        --yellow: #f0b429;
+        --yellow-bg: #3d3112;
+        --red: #ff6b5e;
+        --red-bg: #4a1c18;
+        --compute: #7aa2ff;
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 var(--f-body);
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        padding-block: 28px 40px;
+      }
+      .sheet {
+        max-width: 1160px;
+        margin: 0 auto;
+        display: grid;
+        gap: 22px;
+      }
+      header {
+        display: grid;
+        gap: 6px;
+      }
+      h1 {
+        font: 700 30px/1.15 var(--f-display);
+        margin: 0;
+        text-wrap: balance;
+        letter-spacing: -0.01em;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 0;
+        max-width: 78ch;
+      }
+      h2 {
+        font: 600 13px/1.2 var(--f-display);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        gap: 22px;
+        align-items: start;
+      }
+      @media (max-width: 860px) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .col {
+        display: grid;
+        gap: 22px;
+        min-width: 0;
+      }
+      section {
+        min-width: 0;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .fig {
+        overflow-x: auto;
+      }
+      svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      .t {
+        fill: var(--ink);
+        font: 12px var(--f-body);
+      }
+      .tm {
+        fill: var(--muted);
+        font: 11px var(--f-body);
+      }
+      .tf {
+        fill: var(--ink);
+        font: 600 12px var(--f-mono);
+      }
+      .caption {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin: 8px 0 0;
+      }
+      code,
+      .mono {
+        font-family: var(--f-mono);
+        font-size: 12.5px;
+      }
+
+      /* the node card mock-up */
+      .cardrow {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 520px) {
+        .cardrow {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .node {
+        border: 2px solid var(--yellow);
+        border-radius: 8px;
+        overflow: hidden;
+        background: var(--panel);
+      }
+      .node .band {
+        background: var(--compute);
+        color: #fff;
+        font: 600 10.5px var(--f-body);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        padding: 3px 8px;
+      }
+      .node .body {
+        padding: 8px 10px 10px;
+        display: grid;
+        gap: 7px;
+      }
+      .node .name {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font: 600 14px var(--f-display);
+      }
+      .pill {
+        font: 600 11px var(--f-body);
+        padding: 1px 8px;
+        border-radius: 99px;
+        background: var(--yellow-bg);
+        color: var(--yellow);
+      }
+      .bar {
+        position: relative;
+        height: 16px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .bar .fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        border-radius: 3px;
+      }
+      .bar .tick {
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        width: 2px;
+        background: var(--muted);
+      }
+      .bar .lab {
+        position: absolute;
+        left: 6px;
+        top: 0;
+        font: 600 10.5px/16px var(--f-mono);
+        color: var(--ink);
+      }
+      .slots {
+        display: flex;
+        gap: 4px;
+      }
+      .slots span {
+        flex: 1;
+        height: 7px;
+        border-radius: 2px;
+        background: var(--green);
+      }
+      .legend {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 7px;
+      }
+      .legend li {
+        display: grid;
+        grid-template-columns: 92px minmax(0, 1fr);
+        gap: 8px;
+        font-size: 13px;
+      }
+      .legend b {
+        font-weight: 600;
+      }
+      .zones {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .z {
+        font: 600 11px var(--f-body);
+        padding: 1px 8px;
+        border-radius: 99px;
+      }
+      .z.g {
+        background: var(--green-bg);
+        color: var(--green);
+      }
+      .z.y {
+        background: var(--yellow-bg);
+        color: var(--yellow);
+      }
+      .z.r {
+        background: var(--red-bg);
+        color: var(--red);
+      }
+
+      /* the recorded fields */
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 5px 8px 5px 0;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        font: 600 11px var(--f-body);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+      }
+      td:first-child {
+        font-family: var(--f-mono);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      /* the steps */
+      ol.steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 12px;
+        counter-reset: s;
+      }
+      ol.steps > li {
+        counter-increment: s;
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr);
+        gap: 10px;
+      }
+      ol.steps > li::before {
+        content: counter(s);
+        font: 700 13px/26px var(--f-display);
+        text-align: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .steps h3 {
+        font: 600 15px/1.3 var(--f-display);
+        margin: 2px 0 3px;
+      }
+      .steps p {
+        margin: 0 0 4px;
+      }
+      .eq {
+        font: 600 13px/1.5 var(--f-mono);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 5px 9px;
+        margin: 4px 0;
+        overflow-x: auto;
+        white-space: nowrap;
+      }
+      .eg {
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .eg b {
+        color: var(--ink);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      @media (max-width: 560px) {
+        .two {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .pipeline {
+        font: 12.5px/1.7 var(--f-mono);
+        color: var(--muted);
+        overflow-x: auto;
+      }
+      .pipeline b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      footer {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .back {
+        display: block;
+        max-width: 1160px;
+        margin: 0 auto 14px;
+        color: var(--muted);
+        font-size: 13px;
+        text-decoration: none;
+      }
+      .back:hover {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="back" href="../">&larr; Back to the simulator</a>
+    <div class="sheet">
+      <header>
+        <h1>The simsys node model</h1>
+        <p class="lede">
+          Every box in the diagram, whether a web tier, a cache, a database or a message queue, is
+          modelled the same way: a set of workers with one shared waiting line in front of them.
+          Each time step the simulator computes, per box, how busy it is, how long requests wait and
+          how many pile up, and from that the latency percentiles. The running example on this page:
+          <b>4 workers, 10 ms per request, 300 requests/s arriving</b>.
+        </p>
+      </header>
+
+      <div class="cols">
+        <div class="col">
+          <section class="panel">
+            <h2>A node is a queue in front of c workers</h2>
+            <div class="fig">
+              <svg
+                viewBox="0 0 520 230"
+                role="img"
+                aria-label="Requests arrive at rate lambda into a waiting line, four workers each serve mu per second, overflow past the queue limit is dropped"
+              >
+                <defs>
+                  <marker
+                    id="ar"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="7"
+                    markerHeight="7"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)" />
+                  </marker>
+                </defs>
+                <!-- arrivals: irregular dots = Poisson -->
+                <text class="tf" x="8" y="40">λ = 300 req/s</text>
+                <text class="tm" x="8" y="56">random (Poisson) arrivals</text>
+                <g fill="var(--accent)">
+                  <circle cx="14" cy="96" r="4" />
+                  <circle cx="26" cy="96" r="4" />
+                  <circle cx="31" cy="96" r="4" />
+                  <circle cx="58" cy="96" r="4" />
+                  <circle cx="64" cy="96" r="4" />
+                  <circle cx="70" cy="96" r="4" />
+                  <circle cx="104" cy="96" r="4" />
+                </g>
+                <line
+                  x1="112"
+                  y1="96"
+                  x2="150"
+                  y2="96"
+                  stroke="var(--muted)"
+                  stroke-width="1.5"
+                  marker-end="url(#ar)"
+                />
+                <!-- queue -->
+                <rect
+                  x="154"
+                  y="78"
+                  width="150"
+                  height="36"
+                  rx="4"
+                  fill="var(--bg)"
+                  stroke="var(--line)"
+                  stroke-width="1.5"
+                />
+                <g fill="var(--line)">
+                  <rect x="160" y="84" width="14" height="24" rx="2" />
+                  <rect x="178" y="84" width="14" height="24" rx="2" />
+                  <rect x="196" y="84" width="14" height="24" rx="2" />
+                  <rect x="214" y="84" width="14" height="24" rx="2" />
+                  <rect x="232" y="84" width="14" height="24" rx="2" />
+                  <rect x="250" y="84" width="14" height="24" rx="2" />
+                  <rect x="268" y="84" width="14" height="24" rx="2" />
+                  <rect x="286" y="84" width="14" height="24" rx="2" />
+                </g>
+                <g fill="var(--accent)">
+                  <rect x="268" y="84" width="14" height="24" rx="2" />
+                  <rect x="286" y="84" width="14" height="24" rx="2" />
+                </g>
+                <text class="t" x="154" y="68">
+                  waiting line (the
+                  <tspan font-weight="600">backlog</tspan>
+                  )
+                </text>
+                <text class="tm" x="154" y="132">holds up to the queue limit</text>
+                <!-- overflow -->
+                <path
+                  d="M170,114 L170,170"
+                  stroke="var(--red)"
+                  stroke-width="1.5"
+                  fill="none"
+                  marker-end="url(#ar)"
+                  stroke-dasharray="4 3"
+                />
+                <text class="t" x="180" y="166" fill="var(--red)" style="fill: var(--red)">
+                  dropped when the line is full
+                </text>
+                <!-- fan to servers -->
+                <g stroke="var(--muted)" stroke-width="1.2" fill="none">
+                  <path d="M304,96 C330,96 330,40 356,40" />
+                  <path d="M304,96 C330,96 330,80 356,80" />
+                  <path d="M304,96 C330,96 330,120 356,120" />
+                  <path d="M304,96 C330,96 330,160 356,160" />
+                </g>
+                <g>
+                  <circle
+                    cx="372"
+                    cy="40"
+                    r="15"
+                    fill="var(--accent-soft)"
+                    stroke="var(--accent)"
+                    stroke-width="1.5"
+                  />
+                  <circle
+                    cx="372"
+                    cy="80"
+                    r="15"
+                    fill="var(--accent-soft)"
+                    stroke="var(--accent)"
+                    stroke-width="1.5"
+                  />
+                  <circle
+                    cx="372"
+                    cy="120"
+                    r="15"
+                    fill="var(--accent-soft)"
+                    stroke="var(--accent)"
+                    stroke-width="1.5"
+                  />
+                  <circle
+                    cx="372"
+                    cy="160"
+                    r="15"
+                    fill="var(--bg)"
+                    stroke="var(--line)"
+                    stroke-width="1.5"
+                  />
+                </g>
+                <text class="tm" x="366" y="44">1</text>
+                <text class="tm" x="366" y="84">2</text>
+                <text class="tm" x="366" y="124">3</text>
+                <text class="tm" x="366" y="164">4</text>
+                <text class="tf" x="326" y="200">c = 4 workers</text>
+                <text class="tm" x="326" y="216">each serves μ = 100/s (1/μ = 10 ms)</text>
+                <!-- output -->
+                <g stroke="var(--muted)" stroke-width="1.2" fill="none">
+                  <path d="M387,40 C412,40 412,100 432,100" />
+                  <path d="M387,80 C412,80 412,100 432,100" />
+                  <path d="M387,120 C412,120 412,100 432,100" />
+                  <path d="M387,160 C412,160 412,100 432,100" />
+                </g>
+                <line
+                  x1="432"
+                  y1="100"
+                  x2="460"
+                  y2="100"
+                  stroke="var(--muted)"
+                  stroke-width="1.5"
+                  marker-end="url(#ar)"
+                />
+                <text class="t" x="430" y="80">served</text>
+                <text class="tm" x="430" y="124">at most</text>
+                <text class="tf" x="430" y="140">c·μ = 400/s</text>
+              </svg>
+            </div>
+            <p class="caption">
+              Three workers busy, one idle, two requests waiting: a moment at 75 % busy. Arrivals
+              come in clumps and gaps, and idle time in a gap can't be saved for the next clump.
+              That is why requests wait even when the node isn't full.
+            </p>
+          </section>
+
+          <section class="panel">
+            <h2>What a box shows on the page</h2>
+            <div class="cardrow">
+              <div class="node" aria-label="Example node card">
+                <div class="band">compute</div>
+                <div class="body">
+                  <div class="name">web <span class="pill">yellow</span></div>
+                  <div class="bar">
+                    <div
+                      class="fill"
+                      style="
+                        width: 75%;
+                        background: var(--yellow-bg);
+                        border-right: 2px solid var(--yellow);
+                      "
+                    ></div>
+                    <div class="tick" style="left: 70%"></div>
+                    <div class="tick" style="left: 90%"></div>
+                    <span class="lab">75 % busy</span>
+                  </div>
+                  <div class="bar">
+                    <div
+                      class="fill"
+                      style="
+                        width: 12%;
+                        background: var(--accent-soft);
+                        border-right: 2px solid var(--accent);
+                      "
+                    ></div>
+                    <span class="lab">2 waiting</span>
+                  </div>
+                  <div class="slots" aria-label="4 of 4 copies up">
+                    <span></span><span></span><span></span><span></span>
+                  </div>
+                </div>
+              </div>
+              <ul class="legend">
+                <li>
+                  <b>Band</b
+                  ><span
+                    >the kind of component (traffic, compute, cache, database, storage,
+                    queue).</span
+                  >
+                </li>
+                <li><b>Busy bar</b><span>utilization ρ. The notches mark 70 % and 90 %.</span></li>
+                <li>
+                  <b>Queue bar</b
+                  ><span>the backlog: requests waiting at the end of the frame.</span>
+                </li>
+                <li>
+                  <b>Slots</b
+                  ><span>copies (replicas) up. One goes empty when a fault takes it down.</span>
+                </li>
+                <li>
+                  <b>Border, pill</b
+                  ><span
+                    >the zone, from ρ:
+                    <span class="zones"
+                      ><span class="z g">green &lt; 70 %</span><span class="z y">yellow ≥ 70 %</span
+                      ><span class="z r">red ≥ 90 %</span></span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </div>
+            <p class="caption">
+              Click a box to see its charts over the day: <i>busy</i> (mean and peak ρ),
+              <i>waiting</i> (backlog), <i>rates</i> (arrived, served, dropped) and
+              <i>latency</i> (mean and estimated p99). The SLO table checks the scenario's targets,
+              such as p99 ≤ 50 ms, as pass or fail.
+            </p>
+          </section>
+
+          <section class="panel">
+            <h2>What each node records, every time step</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>field</th>
+                  <th>meaning</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>demand</td>
+                  <td>λ, requests that arrived per second</td>
+                </tr>
+                <tr>
+                  <td>drain</td>
+                  <td>requests served per second, at most c·μ</td>
+                </tr>
+                <tr>
+                  <td>dropped</td>
+                  <td>lost because the waiting line was full</td>
+                </tr>
+                <tr>
+                  <td>backlog</td>
+                  <td>requests still waiting at the end of the step</td>
+                </tr>
+                <tr>
+                  <td>rho</td>
+                  <td>utilization: served ÷ capacity, 0 to 100 %</td>
+                </tr>
+                <tr>
+                  <td>latency</td>
+                  <td>
+                    two numbers: the <b>mean</b> and the <b>variance</b> of the time at this node
+                  </td>
+                </tr>
+                <tr>
+                  <td>zone</td>
+                  <td>green / yellow / red, from rho</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="caption">
+              Percentiles are not stored. They are computed later from the mean and variance (steps
+              6 and 7).
+            </p>
+          </section>
+        </div>
+
+        <div class="col">
+          <section class="panel">
+            <h2>The calculations, in order</h2>
+            <ol class="steps">
+              <li>
+                <div>
+                  <h3>How busy is it?</h3>
+                  <p>Utilization is arrivals divided by what all the workers together can serve.</p>
+                  <div class="eq">ρ = λ / (c·μ)</div>
+                  <p class="eg">
+                    300 / (4 × 100) = <b>75 %</b>. This fills the busy bar and sets the zone
+                    (yellow).
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>Is it keeping up?</h3>
+                  <p>
+                    If <b>λ ≥ c·μ</b> (ρ ≥ 1) the node can't keep up. The waiting line grows by the
+                    excess each step, and past the queue limit the excess is dropped:
+                  </p>
+                  <div class="eq">backlog += (λ − c·μ) × Δt</div>
+                  <p>
+                    If <b>λ &lt; c·μ</b>, requests still wait because of randomness, and queueing
+                    theory gives the wait (step 3). The code computes both and keeps the larger:
+                    <span class="mono">max(Erlang wait, backlog ÷ capacity)</span>. That makes the
+                    switch from one regime to the other smooth.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>How long does a request wait? Erlang C</h3>
+                  <p>
+                    <b>C</b> is the chance that an arriving request finds all c workers busy
+                    (Erlang's formula, with a = λ/μ). The average wait is that chance divided by the
+                    spare capacity:
+                  </p>
+                  <div class="eq">W<sub>q</sub> = C(c, a) / (c·μ − λ) &nbsp;× k</div>
+                  <p>
+                    <b>k = (C<sub>a</sub>² + C<sub>s</sub>²) / 2</b> corrects for traffic that is
+                    burstier, or service that is more uneven, than the textbook case (Kingman /
+                    Allen–Cunneen). In the textbook case k = 1.
+                  </p>
+                  <p class="eg">
+                    C(4, 3) = <b>0.51</b>, so half the requests wait. W<sub>q</sub> = 0.51 / (400 −
+                    300) = <b>5.1 ms</b>.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>How many are in line? Little's law</h3>
+                  <p>
+                    Requests in line equal the arrival rate times the average time in line. Add the
+                    service time to get the whole time at the node:
+                  </p>
+                  <div class="eq">
+                    L<sub>q</sub> = λ · W<sub>q</sub> &nbsp;&nbsp;&nbsp; W = W<sub>q</sub> + 1/μ
+                    &nbsp;&nbsp;&nbsp; L = λ · W
+                  </div>
+                  <p class="eg">
+                    L<sub>q</sub> = 300 × 5.1 ms = <b>1.5 waiting</b>. W = 5.1 + 10 =
+                    <b>15.1 ms</b> at the node. L = <b>4.5</b> in the node, waiting or being served.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>How spread out is the wait? Variance</h3>
+                  <p>
+                    A request either doesn't wait (chance 1 − C) or waits an exponential time with
+                    mean θ = 1/(c·μ − λ). That gives the wait's variance. Service adds its own, and
+                    independent variances add:
+                  </p>
+                  <div class="eq">Var = k²·C·(2 − C)·θ² &nbsp;+&nbsp; C<sub>s</sub>²·(1/μ)²</div>
+                  <p class="eg">
+                    θ = 10 ms: 0.51 × 1.49 × 10² = 76, plus 10² = 100, total <b>176 ms²</b>. That is
+                    a spread (standard deviation) of about 13 ms around the 15.1 ms mean.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>Along a request's path</h3>
+                  <p>
+                    A request crosses several nodes (load balancer → web → cache → database). Their
+                    means add, and so do their variances. Where a request fans out to parallel
+                    branches, it takes the slowest branch.
+                  </p>
+                  <p class="eg">
+                    web (15.1 ms, 176) + database (6 ms, 36) = path <b>21.1 ms, 212 ms²</b>.
+                  </p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>p95 and p99: fit a lognormal</h3>
+                  <p>
+                    Latency is always positive and has a long right tail, so the engine assumes a
+                    <b>lognormal</b> shape (the log of the latency follows a bell curve). It takes
+                    the one with the same mean <i>m</i> and variance <i>v</i>, then reads a
+                    percentile off it with the bell curve's z-score:
+                  </p>
+                  <div class="eq">
+                    σ² = ln(1 + v/m²) &nbsp;&nbsp; μ<sub>ln</sub> = ln m − σ²/2 &nbsp;&nbsp; p =
+                    e<sup>μ<sub>ln</sub> + z·σ</sup>
+                  </div>
+                  <p class="eg">
+                    z = 1.645 for p95, 2.326 for p99. The web node alone: p50 <b>11 ms</b>, p95
+                    <b>39 ms</b>, p99 <b>66 ms</b>. The whole path: p99 <b>74 ms</b>. The mean is 15
+                    ms, but 1 request in 100 takes four times that. That is why SLOs are written on
+                    p99.
+                  </p>
+                </div>
+              </li>
+            </ol>
+          </section>
+
+          <section class="panel">
+            <div class="two">
+              <div>
+                <h2>The knee: wait vs. busy</h2>
+                <div class="fig">
+                  <svg
+                    id="knee"
+                    viewBox="0 0 300 200"
+                    role="img"
+                    aria-label="Average wait for 4 workers rises slowly until about 70 percent busy, then climbs steeply"
+                  ></svg>
+                </div>
+                <p class="caption">
+                  4 workers, wait measured in service times (10 ms). From 75 % to 90 % busy, 20 %
+                  more traffic, the wait goes from 5 ms to 20 ms.
+                </p>
+              </div>
+              <div>
+                <h2>One node's latency, fitted</h2>
+                <div class="fig">
+                  <svg
+                    id="logn"
+                    viewBox="0 0 300 200"
+                    role="img"
+                    aria-label="Lognormal latency distribution with mean 15 ms, p95 39 ms and p99 66 ms marked"
+                  ></svg>
+                </div>
+                <p class="caption">
+                  The lognormal with mean 15.1 ms and variance 176 ms². The long right tail is where
+                  the p95 and p99 sit.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>The whole pipeline, each time step</h2>
+        <div class="pipeline">
+          client traffic curve → <b>λ at each node</b> (through the graph: cache hits, load
+          balancing, retries) → <b>ρ</b> (busy bar, zone) → ρ &lt; 1: <b>Erlang C × k</b> → mean and
+          variance of the wait · ρ ≥ 1: <b>backlog grows</b>, drops past the limit →
+          <b>+ service</b> → node record → <b>add up along the path</b> → <b>lognormal fit</b> → p95
+          / p99 → charts and SLO pass/fail
+        </div>
+      </section>
+
+      <footer>
+        What the model ignores: requests acting in step, such as a thundering herd or retries that
+        all fire at once. Those are scripted as faults. The percentiles are estimates from a fitted
+        curve, not counts of real requests. Code:
+        <span class="mono">src/queueing/queueing.cppm</span> (Erlang C, variance, lognormal) and
+        <span class="mono">src/fluid/fluid.cppm</span> (backlog, the max of the two waits).
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        var NS = "http://www.w3.org/2000/svg";
+        function el(svg, name, attrs, text) {
+          var e = document.createElementNS(NS, name);
+          for (var k in attrs) e.setAttribute(k, attrs[k]);
+          if (text !== undefined) e.textContent = text;
+          svg.appendChild(e);
+          return e;
+        }
+        function fact(n) {
+          var f = 1;
+          for (var i = 2; i <= n; i++) f *= i;
+          return f;
+        }
+        function erlangC(c, a) {
+          var s = 0;
+          for (var k = 0; k < c; k++) s += Math.pow(a, k) / fact(k);
+          var x = ((Math.pow(a, c) / fact(c)) * c) / (c - a);
+          return x / (s + x);
+        }
+
+        // Chart 1: mean wait (in service times) vs utilization, M/M/4.
+        var knee = document.getElementById("knee");
+        var L = 34,
+          R = 290,
+          T = 12,
+          B = 168,
+          ymax = 6;
+        var X = function (r) {
+          return L + r * (R - L);
+        };
+        var Y = function (w) {
+          return B - (w / ymax) * (B - T);
+        };
+        el(knee, "rect", {
+          x: X(0.7),
+          y: T,
+          width: X(0.9) - X(0.7),
+          height: B - T,
+          fill: "var(--yellow-bg)",
+        });
+        el(knee, "rect", {
+          x: X(0.9),
+          y: T,
+          width: R - X(0.9),
+          height: B - T,
+          fill: "var(--red-bg)",
+        });
+        for (var w = 0; w <= ymax; w += 2) {
+          el(knee, "line", {
+            x1: L,
+            x2: R,
+            y1: Y(w),
+            y2: Y(w),
+            stroke: "var(--line)",
+            "stroke-width": 1,
+          });
+          el(knee, "text", { x: L - 6, y: Y(w) + 4, "text-anchor": "end", class: "tm" }, String(w));
+        }
+        [0, 0.25, 0.5, 0.75, 1].forEach(function (r) {
+          el(
+            knee,
+            "text",
+            { x: X(r), y: B + 15, "text-anchor": "middle", class: "tm" },
+            Math.round(r * 100) + "%",
+          );
+        });
+        el(
+          knee,
+          "text",
+          { x: (L + R) / 2, y: B + 30, "text-anchor": "middle", class: "tm" },
+          "busy (ρ)",
+        );
+        var c = 4,
+          d = "",
+          pts = [];
+        for (var i = 0; i <= 400; i++) {
+          var rho = (i / 400) * 0.995;
+          var wq = erlangC(c, c * rho) / (c * (1 - rho)); // in service times: C / (c(1-ρ))
+          if (wq > ymax) {
+            pts.push([X(rho), Y(ymax)]);
+            break;
+          }
+          pts.push([X(rho), Y(wq)]);
+        }
+        d = pts
+          .map(function (p, j) {
+            return (j ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1);
+          })
+          .join(" ");
+        el(knee, "path", { d: d, fill: "none", stroke: "var(--accent)", "stroke-width": 2.2 });
+        [
+          [0.75, "5 ms"],
+          [0.9, "20 ms"],
+        ].forEach(function (m) {
+          var wq = erlangC(c, c * m[0]) / (c * (1 - m[0]));
+          el(knee, "circle", {
+            cx: X(m[0]),
+            cy: Y(wq),
+            r: 3.5,
+            fill: "var(--accent)",
+            stroke: "var(--panel)",
+            "stroke-width": 1.5,
+          });
+          el(
+            knee,
+            "text",
+            { x: X(m[0]) - 6, y: Y(wq) - 7, "text-anchor": "end", class: "t" },
+            m[1],
+          );
+        });
+
+        // Chart 2: lognormal density, mean 15.1 ms, variance 176 ms^2.
+        var logn = document.getElementById("logn");
+        var m = 15.094,
+          v = 175.93,
+          s2 = Math.log(1 + v / (m * m)),
+          s = Math.sqrt(s2),
+          mu = Math.log(m) - s2 / 2;
+        var q = function (z) {
+          return Math.exp(mu + z * s);
+        };
+        var f = function (x) {
+          return (
+            Math.exp(-Math.pow(Math.log(x) - mu, 2) / (2 * s2)) / (x * s * Math.sqrt(2 * Math.PI))
+          );
+        };
+        var xmax = 80,
+          L2 = 14,
+          R2 = 290,
+          T2 = 26,
+          B2 = 168;
+        var fmax = f(Math.exp(mu - s2)) * 1.08; // the mode
+        var X2 = function (x) {
+          return L2 + (x / xmax) * (R2 - L2);
+        };
+        var Y2 = function (y) {
+          return B2 - (y / fmax) * (B2 - T2);
+        };
+        el(logn, "line", {
+          x1: L2,
+          x2: R2,
+          y1: B2,
+          y2: B2,
+          stroke: "var(--line)",
+          "stroke-width": 1,
+        });
+        [0, 20, 40, 60, 80].forEach(function (x) {
+          el(
+            logn,
+            "text",
+            { x: X2(x), y: B2 + 15, "text-anchor": "middle", class: "tm" },
+            String(x),
+          );
+        });
+        el(
+          logn,
+          "text",
+          { x: (L2 + R2) / 2, y: B2 + 30, "text-anchor": "middle", class: "tm" },
+          "latency (ms)",
+        );
+        var area = "M" + X2(0.2).toFixed(1) + "," + B2;
+        var line = "";
+        for (var j = 1; j <= 300; j++) {
+          var x = (j / 300) * xmax,
+            y = f(x);
+          area += " L" + X2(x).toFixed(1) + "," + Y2(y).toFixed(1);
+          line += (j === 1 ? "M" : " L") + X2(x).toFixed(1) + "," + Y2(y).toFixed(1);
+        }
+        area += " L" + X2(xmax).toFixed(1) + "," + B2 + " Z";
+        el(logn, "path", { d: area, fill: "var(--accent-soft)" });
+        el(logn, "path", { d: line, fill: "none", stroke: "var(--accent)", "stroke-width": 2 });
+        [
+          [m, "mean 15", T2 - 12, "var(--muted)"],
+          [q(1.6448536), "p95 39", T2 + 8, "var(--yellow)"],
+          [q(2.3263479), "p99 66", T2 + 28, "var(--red)"],
+        ].forEach(function (k) {
+          el(logn, "line", {
+            x1: X2(k[0]),
+            x2: X2(k[0]),
+            y1: k[2] + 4,
+            y2: B2,
+            stroke: k[3],
+            "stroke-width": 1.5,
+            "stroke-dasharray": "3 3",
+          });
+          el(
+            logn,
+            "text",
+            {
+              x: X2(k[0]) + 4,
+              y: k[2] + 2,
+              class: "t",
+              style: "fill:" + k[3] + ";font-weight:600",
+            },
+            k[1],
+          );
+        });
+      })();
+    </script>
+  </body>
+</html>
