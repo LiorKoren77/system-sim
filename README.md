@@ -3,12 +3,12 @@
 **A system design simulator you can play with.** Describe a distributed system, push a day of
 traffic through it, and watch where it bends: the boxes in the diagram turn yellow, then red.
 
-**Live demo: [syssim.stackchameleon.com](https://syssim.stackchameleon.com)**: pick one of the book's
+**Live demo: [syssim.stackchameleon.com](https://syssim.stackchameleon.com)**: pick one of the
 systems and watch its day.
 
 ![A chat system at 21:30, its gateway tier down](docs/images/web-chat-system.png)
 
-*The chat system from the book at 21:30, when its gateway tier goes down. The diagram, the charts
+*The chat system at 21:30, when its gateway tier goes down. The diagram, the charts
 and the table of service levels all follow the same clock.*
 
 ## What it is
@@ -21,13 +21,12 @@ queues, CDNs, datacenters and the links between them), say how much traffic it g
 and the simulator runs that day in seconds, a minute at most. It reports which parts saturate, how long requests take,
 what gets dropped, and whether the service levels you promised were met.
 
-It started as a way to practise the systems in *System Design Interview* by Alex Xu (volume 1),
-and to learn and teach modern C++ along the way.
+It is also a way to learn and teach modern C++.
 
 ## What you can do with it
 
-- **Watch real systems live through a day.** Eight systems from the book are included, each sized
-  with the book's numbers: a URL shortener, a news feed, a chat system, a web crawler, YouTube, and
+- **Watch real systems live through a day.** Eight classic systems are included, each sized
+  with back-of-the-envelope numbers: a URL shortener, a news feed, a chat system, a web crawler, YouTube, and
   more. Open the web page and watch a day pass in a minute: the evening wave builds, a gateway goes
   down at 21:30, the reconnect storm follows.
 - **See failures and recovery.** Take a node, or a whole datacenter, down on a schedule and watch
@@ -92,6 +91,18 @@ and how long a request waits. Because it works with rates, a whole day takes fro
 file with the same seed always gives the same result, down to the byte. The price is that it shows
 the shape of what happens to a system, not the fate of an individual request.
 
+### Why a fluid model
+
+The usual way to simulate a system is request by request (discrete-event simulation): every
+request is an event, and queues and tail latency emerge on their own. It is faithful, but slow at a
+million requests a second, and its percentiles need warm-up and many seeds to settle. The fluid
+model steps through the day instead, carrying each node's backlog from one step to the next, and
+adds the queueing-theory wait (Erlang C, with corrections for bursty traffic) for how busy the node
+is. Peaks, backlogs, drain times and the knee of the latency curve near 70 % busy all come out of
+that arithmetic, for a fraction of the engine and in seconds. What it cannot show is requests acting
+in step, such as a thundering herd or synchronised retries; those are scripted as faults.
+[Modelling approaches](docs/approaches.md) compares the options and records the decision.
+
 ## Try it
 
 You need CMake, Ninja and GCC 14 (or Clang 19/20), plus Node 22 for the web page.
@@ -100,7 +111,7 @@ You need CMake, Ninja and GCC 14 (or Clang 19/20), plus Node 22 for the web page
 # build and test the simulator
 cmake --preset gcc14-release && cmake --build --preset gcc14-release
 
-# run one of the book's systems from the terminal
+# run one of the included systems from the terminal
 ./build/gcc14-release/simsys run scenarios/book/url-shortener/scenario.yaml
 
 # or watch them all in the browser
@@ -111,7 +122,7 @@ npm run serve                                                    # http://localh
 
 ## What this project shows
 
-- **Systems thinking:** the book's designs modelled end to end, each sized in a README that
+- **Systems thinking:** classic system designs modelled end to end, each sized in a README that
   works through its arithmetic, and every modelling choice written down, including what the model
   leaves out.
 - **Modern C++23:** named modules, concepts, ranges, `std::expected` and more, in a codebase where
@@ -125,7 +136,7 @@ npm run serve                                                    # http://localh
 
 ## Where it is going
 
-Done: the engine and the book's eight systems, scheduled failures, parameter sweeps, the web page
+Done: the engine and the eight included systems, scheduled failures, parameter sweeps, the web page
 that plays each system's day. Next: **design challenges**, where *you* build the system. A challenge
 gives a load and the service levels; you choose servers from a price list and wire them together; the
 simulator says whether your design holds and what it costs a month against a reference design. Later:
@@ -133,6 +144,8 @@ random failures, and a hosted version that runs in the browser.
 
 ## Learn more
 
+- [Modelling approaches](docs/approaches.md): request-by-request, fluid or real-time, and
+  why the simulator is fluid.
 - [Technical reference](docs/reference.md): every command and flag, how each part works, the
   status of every phase.
 - [Deploying the web app](docs/deploy.md): how the live site is hosted and updated.
