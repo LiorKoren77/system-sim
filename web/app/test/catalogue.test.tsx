@@ -86,4 +86,20 @@ describe("the catalogue of datasets", () => {
     await userEvent.click(screen.getByRole("button", { name: /Chat system/ }));
     expect(onSelect).toHaveBeenCalledWith("book/chat-system");
   });
+  it("links to the page that explains the model", () => {
+    render(
+      <Catalogue
+        index={datasets}
+        selected={null}
+        onSelect={() => undefined}
+        open
+        onToggle={() => undefined}
+      />,
+    );
+    // A relative href, because the site is built with base "./" and may be served below a path.
+    expect(screen.getByRole("link", { name: "How the model works" })).toHaveAttribute(
+      "href",
+      "model/",
+    );
+  });
 });
