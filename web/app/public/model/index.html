@@ -9,46 +9,10 @@
       content="How simsys models every box in the diagram: workers with one shared queue, and the arithmetic of load, utilisation and latency."
     />
     <style>
-      /* Layout: one sheet, two columns (the node on the left, the arithmetic on the right), stacking on a phone. */
+      /* Layout: one sheet, two columns (the node on the left, the arithmetic on the right), stacking on a phone.
+         One dark look whatever the system setting, the simulator's own (theme.css). */
       :root {
-        --bg: #f6f7f9;
-        --panel: #ffffff;
-        --ink: #1c1f24;
-        --muted: #5d646e;
-        --line: #d9dde3;
-        --accent: #3f6fe0;
-        --accent-soft: #e5ecfc;
-        --green: #1f9d5a;
-        --green-bg: #dcf3e6;
-        --yellow: #b77d00;
-        --yellow-bg: #fbefd0;
-        --red: #d8443a;
-        --red-bg: #fbe0dd;
-        --compute: #6b8cff;
-        --f-display: "Segoe UI", system-ui, sans-serif;
-        --f-body: system-ui, -apple-system, "Segoe UI", sans-serif;
-        --f-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root:not([data-theme="light"]) {
-          --bg: #18191b;
-          --panel: #222427;
-          --ink: #e6e7e9;
-          --muted: #9aa0a6;
-          --line: #3a3e44;
-          --accent: #7aa2ff;
-          --accent-soft: #263150;
-          --green: #4cc27e;
-          --green-bg: #173523;
-          --yellow: #f0b429;
-          --yellow-bg: #3d3112;
-          --red: #ff6b5e;
-          --red-bg: #4a1c18;
-          --compute: #7aa2ff;
-          color-scheme: dark;
-        }
-      }
-      :root[data-theme="dark"] {
+        color-scheme: dark;
         --bg: #18191b;
         --panel: #222427;
         --ink: #e6e7e9;
@@ -63,7 +27,9 @@
         --red: #ff6b5e;
         --red-bg: #4a1c18;
         --compute: #7aa2ff;
-        color-scheme: dark;
+        --f-display: "Segoe UI", system-ui, sans-serif;
+        --f-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --f-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
       }
 
       * {
@@ -181,7 +147,7 @@
       }
       .node .band {
         background: var(--compute);
-        color: #fff;
+        color: var(--bg);
         font: 600 10.5px var(--f-body);
         letter-spacing: 0.06em;
         text-transform: uppercase;
